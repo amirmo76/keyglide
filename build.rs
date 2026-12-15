@@ -3,7 +3,7 @@ fn main() -> std::io::Result<()> {
     winresource::WindowsResource::new()
         .set_icon("assets/Keyglide.ico")
         .set("ProductName", "Keyglide")
-        .set("FileDescription", "Keyglide - Caps Lock to Escape and Ctrl")
+        .set("FileDescription", "Keyglide - Caps Lock and Escape remapper")
         .set("OriginalFilename", "Keyglide.exe")
         .compile()
 }
