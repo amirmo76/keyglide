@@ -57,6 +57,7 @@ pub fn mouse(message: u32, data: u32) -> Option<INPUT> {
 pub enum Release {
     Ctrl(Side),
     Esc,
+    Caps,
 }
 
 impl Release {
@@ -67,6 +68,7 @@ impl Release {
                 key(VK_RCONTROL, 0x1d, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY)
             }
             Self::Esc => key(VK_ESCAPE, 1, KEYEVENTF_KEYUP),
+            Self::Caps => key(VK_CAPITAL, 0x3a, KEYEVENTF_KEYUP),
         }
     }
 }
@@ -107,6 +109,15 @@ pub fn deliver(action: Action, trigger: Option<INPUT>, send: impl Fn(&[INPUT]) -
                 result.retry = Some(Release::Esc);
             }
         }
+        ToggleCaps => match send(&[key(VK_CAPITAL, 0x3a, 0), Release::Caps.input()]) {
+            // Nothing was sent: let the original Escape through instead.
+            0 => {
+                result.failed_down = true;
+                result.block = false;
+            }
+            1 => result.retry = Some(Release::Caps),
+            _ => (),
+        },
     }
     result
 }
@@ -172,6 +183,27 @@ mod tests {
             1
         });
         assert_eq!(result.retry, Some(Release::Esc));
+    }
+
+    // Escape becomes one complete Caps Lock press, with recovery if only down succeeds.
+    #[test]
+    fn caps_toggle_batch() {
+        let result = deliver(Action::ToggleCaps, None, |batch| unsafe {
+            assert_eq!(batch.len(), 2);
+            assert_eq!(batch[0].Anonymous.ki.wVk, VK_CAPITAL);
+            assert_eq!(batch[0].Anonymous.ki.wScan, 0x3a);
+            assert_eq!(batch[0].Anonymous.ki.dwFlags, 0);
+            assert_eq!(batch[1].Anonymous.ki.wVk, VK_CAPITAL);
+            assert_eq!(batch[1].Anonymous.ki.dwFlags, KEYEVENTF_KEYUP);
+            2
+        });
+        assert!(result.block && !result.failed_down && result.retry.is_none());
+        let result = deliver(Action::ToggleCaps, None, |_| 1);
+        assert!(result.block);
+        assert_eq!(result.retry, Some(Release::Caps));
+        // If Windows refuses it entirely, the user still gets their Escape.
+        let result = deliver(Action::ToggleCaps, None, |_| 0);
+        assert!(result.failed_down && !result.block && result.retry.is_none());
     }
 
     // A blocked SendInput must not swallow the user's original shortcut key.

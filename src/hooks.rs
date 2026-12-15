@@ -86,7 +86,11 @@ fn apply(change: impl FnOnce(&mut Remap) -> Action, trigger: Option<INPUT>) -> b
     let result = input::deliver(action, trigger, send);
     if result.failed_down {
         let mut state = STATE.get();
-        state.failed_down();
+        if action == Action::ToggleCaps {
+            state.failed_toggle();
+        } else {
+            state.failed_down();
+        }
         STATE.set(state);
     }
     if let Some(up) = result.retry {
@@ -105,13 +109,17 @@ fn keyboard(event: &KBDLLHOOKSTRUCT) -> bool {
     let vk = event.vkCode as u16;
 
     // A physical press takes over a release that Windows previously refused.
+    let mut took_over = false;
     if let Some(up) = RETRY.get() {
         let matching = match up {
-            Release::Esc => VK_ESCAPE,
-            Release::Ctrl(Side::Left) => VK_LCONTROL,
-            Release::Ctrl(Side::Right) => VK_RCONTROL,
+            Release::Esc => Some(VK_ESCAPE),
+            Release::Ctrl(Side::Left) => Some(VK_LCONTROL),
+            Release::Ctrl(Side::Right) => Some(VK_RCONTROL),
+            // Physical Caps is remapped, so it can't release a stuck Caps Lock.
+            Release::Caps => None,
         };
-        if vk == matching {
+        if Some(vk) == matching {
+            took_over = true;
             RETRY.set(None);
             update_timer();
         } else {
@@ -138,6 +146,15 @@ fn keyboard(event: &KBDLLHOOKSTRUCT) -> bool {
             .any(pressed)
                 || RETRY.get().is_some();
             apply(|s| s.caps(down, event.time, modified), None)
+        }
+        VK_ESCAPE => {
+            // Keep shortcuts such as Ctrl+Shift+Esc, Alt+Esc and Win+Esc. A real
+            // Escape that takes over a stuck injected one must reach Windows.
+            let modified = [VK_SHIFT, VK_MENU, VK_CONTROL, VK_LWIN, VK_RWIN]
+                .into_iter()
+                .any(pressed)
+                || took_over;
+            apply(|s| s.esc(down, modified), Some(input::replay(event)))
         }
         VK_LCONTROL | VK_RCONTROL => {
             let side = if vk == VK_LCONTROL {
@@ -186,6 +203,7 @@ fn initialize(paused: bool) {
         pressed(VK_LCONTROL),
         pressed(VK_RCONTROL),
         pressed(VK_CAPITAL),
+        pressed(VK_ESCAPE),
     );
     STATE.set(state);
 }
@@ -330,4 +348,57 @@ fn callback_sequence() {
         keys,
         [(VK_LCONTROL, 0), (VK_C, 0), (VK_LCONTROL, KEYEVENTF_KEYUP)]
     );
+}
+
+// Escape toggles Caps Lock through the actual hook logic: one injected Caps Lock
+// press per physical press, with repeats and the release swallowed. Keyglide's
+// own injected Escape (from a Caps tap) is never turned back into Caps Lock.
+#[test]
+fn escape_callback() {
+    let key = |vk: u16, flags, time| {
+        keyboard(&KBDLLHOOKSTRUCT {
+            vkCode: vk.into(),
+            flags,
+            time,
+            ..Default::default()
+        })
+    };
+    let output = || -> Vec<_> {
+        OUTPUT
+            .take()
+            .into_iter()
+            .map(|event| unsafe { (event.Anonymous.ki.wVk, event.Anonymous.ki.dwFlags) })
+            .collect()
+    };
+    STATE.set(Remap::default());
+    RETRY.set(None);
+    OUTPUT.take();
+    assert!(key(VK_ESCAPE, 0, 100));
+    assert!(key(VK_ESCAPE, 0, 130));
+    assert!(key(VK_ESCAPE, LLKHF_UP, 140));
+    assert!(!key(VK_CAPITAL, LLKHF_INJECTED, 101));
+    assert!(!key(VK_ESCAPE, LLKHF_INJECTED, 150));
+    assert!(!key(VK_ESCAPE, LLKHF_INJECTED | LLKHF_UP, 151));
+    assert_eq!(output(), [(VK_CAPITAL, 0), (VK_CAPITAL, KEYEVENTF_KEYUP)]);
+    assert_eq!(TIMER.get(), 0);
+
+    // Caps+Esc stays a quick Ctrl+Esc and doesn't toggle Caps Lock.
+    assert!(key(VK_CAPITAL, 0, 200));
+    assert!(key(VK_ESCAPE, 0, 205));
+    assert!(!key(VK_ESCAPE, LLKHF_UP, 210));
+    assert!(key(VK_CAPITAL, LLKHF_UP, 215));
+    assert_eq!(
+        output(),
+        [
+            (VK_LCONTROL, 0),
+            (VK_ESCAPE, 0),
+            (VK_LCONTROL, KEYEVENTF_KEYUP)
+        ]
+    );
+
+    // When paused, Escape is just Escape.
+    apply(|s| s.pause(true), None);
+    assert!(!key(VK_ESCAPE, 0, 300));
+    assert!(!key(VK_ESCAPE, LLKHF_UP, 310));
+    assert!(output().is_empty());
 }

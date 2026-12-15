@@ -17,6 +17,8 @@ pub enum Action {
     // Suppress the original and submit both events in one ordered batch.
     CtrlThenInput,
     CtrlUp(Side),
+    // Send a complete Caps Lock press in place of a physical Escape press.
+    ToggleCaps,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -30,9 +32,20 @@ enum Caps {
     NativeUntilUp,
 }
 
+// Escape toggles Caps Lock once per physical press, ignoring auto-repeat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Esc {
+    #[default]
+    Idle,
+    Toggled,
+    // Shortcuts, Caps chords and paused presses keep the real Escape key.
+    NativeUntilUp,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Remap {
     caps: Caps,
+    esc: Esc,
     paused: bool,
     physical: [bool; 2],
     owned: Option<Side>,
@@ -44,7 +57,14 @@ impl Remap {
         matches!(self.caps, Caps::Pending(_))
     }
 
-    pub fn start(&mut self, paused: bool, left: bool, right: bool, caps_down: bool) {
+    pub fn start(
+        &mut self,
+        paused: bool,
+        left: bool,
+        right: bool,
+        caps_down: bool,
+        esc_down: bool,
+    ) {
         self.paused = paused;
         self.physical = [left, right];
         self.caps = if caps_down {
@@ -52,6 +72,39 @@ impl Remap {
         } else {
             Caps::Idle
         };
+        self.esc = if esc_down {
+            Esc::NativeUntilUp
+        } else {
+            Esc::Idle
+        };
+    }
+
+    pub fn esc(&mut self, down: bool, modifier_down: bool) -> Action {
+        use Esc::*;
+        if !down {
+            return match std::mem::take(&mut self.esc) {
+                Toggled => Action::Block,
+                _ => Action::Pass,
+            };
+        }
+        if self.esc == Idle {
+            if self.pending() {
+                // Caps+Esc is a quick Ctrl+Esc, like any other key.
+                self.esc = NativeUntilUp;
+                return self.chord();
+            }
+            if self.paused || modifier_down || self.caps != Caps::Idle {
+                self.esc = NativeUntilUp;
+            } else {
+                self.esc = Toggled;
+                return Action::ToggleCaps;
+            }
+        }
+        if self.esc == Toggled {
+            Action::Block
+        } else {
+            Action::Pass
+        }
     }
 
     pub fn caps(&mut self, down: bool, now: u32, modifier_down: bool) -> Action {
@@ -144,6 +197,11 @@ impl Remap {
             self.caps = Caps::SuppressUntilUp;
         }
         self.release()
+    }
+
+    // Windows refused the Caps Lock press, so the real Escape goes through.
+    pub fn failed_toggle(&mut self) {
+        self.esc = Esc::NativeUntilUp;
     }
 
     pub fn failed_down(&mut self) {

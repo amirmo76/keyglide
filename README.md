@@ -7,11 +7,15 @@ If the wing icon is hidden, open the taskbar's overflow menu.
 - Hold Caps Lock for Ctrl. Windows timer scheduling can add a few milliseconds.
 - Press a key, click, or scroll during the wait and Ctrl takes effect immediately.
   For example, Caps+C copies even if you press C after only 5 ms.
+- Press Escape to toggle Caps Lock. Holding it toggles only once. Escape with
+  Shift, Ctrl, Alt, or Win held stays Escape, so Ctrl+Shift+Esc still opens
+  Task Manager. Caps+Esc is Ctrl+Esc.
 - Click the wing for **Pause**, **Resume**, or **Exit**. Pause restores normal
-  Caps Lock behavior for new presses. Exit releases Ctrl if Keyglide owns it.
+  Caps Lock and Escape behavior for new presses. Exit releases Ctrl if Keyglide
+  owns it.
 
 Keyglide leaves the initial Caps Lock setting alone. If it was already on,
-pause, turn Caps Lock off, and resume. A tap with a modifier held won't send
+press Escape to turn it off. A tap with a modifier held won't send
 Escape. While active, pressing another key before releasing Caps counts as a
 shortcut, even if you meant to type after Escape.
 

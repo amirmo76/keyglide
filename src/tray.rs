@@ -60,7 +60,7 @@ fn notify(hwnd: HWND, op: u32) -> bool {
             let tip = if PAUSED.get() {
                 "Keyglide - Paused"
             } else {
-                "Keyglide - Tap for Esc, hold for Ctrl"
+                "Keyglide - Caps: tap Esc, hold Ctrl. Esc: Caps Lock"
             };
             for (unit, ch) in data.szTip.iter_mut().zip(tip.encode_utf16()) {
                 *unit = ch;

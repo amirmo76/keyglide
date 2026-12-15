@@ -140,3 +140,80 @@ fn rejected_ctrl() {
     m.failed_down();
     assert_eq!(m.caps(false, 10, false), Block);
 }
+
+// Each physical Escape press toggles Caps Lock exactly once, ignoring auto-repeat.
+#[test]
+fn esc_toggles_caps() {
+    let mut m = Remap::default();
+    assert_eq!(m.esc(true, false), ToggleCaps);
+    assert_eq!(m.esc(true, false), Block);
+    assert_eq!(m.esc(false, false), Block);
+    assert_eq!(m.esc(true, false), ToggleCaps);
+    assert_eq!(m.esc(false, false), Block);
+    assert_eq!(m.esc(false, false), Pass);
+    assert!(!m.pending());
+}
+
+// Escape shortcuts and paused presses keep the real key, repeats and release included.
+#[test]
+fn esc_native() {
+    let mut m = Remap::default();
+    assert_eq!(m.esc(true, true), Pass);
+    assert_eq!(m.esc(true, false), Pass);
+    assert_eq!(m.esc(false, false), Pass);
+    m.pause(true);
+    assert_eq!(m.esc(true, false), Pass);
+    assert_eq!(m.esc(false, false), Pass);
+    m.pause(false);
+    assert_eq!(m.esc(true, false), ToggleCaps);
+}
+
+// An Escape already held at startup isn't toggled by its auto-repeat.
+#[test]
+fn esc_held_at_start() {
+    let mut m = Remap::default();
+    m.start(false, false, false, false, true);
+    assert_eq!(m.esc(true, false), Pass);
+    assert_eq!(m.esc(false, false), Pass);
+    assert_eq!(m.esc(true, false), ToggleCaps);
+}
+
+// Caps+Esc is a quick Ctrl+Esc. Escape during a Ctrl hold is also left alone.
+#[test]
+fn esc_with_caps() {
+    let mut m = pending();
+    assert_eq!(m.esc(true, false), CtrlThenInput);
+    assert_eq!(m.esc(true, true), Pass);
+    assert_eq!(m.esc(false, true), Pass);
+    assert_eq!(m.esc(true, true), Pass);
+    assert_eq!(m.esc(false, true), Pass);
+    assert_eq!(m.caps(false, 30, false), CtrlUp(Left));
+
+    let mut m = pending();
+    assert_eq!(m.timer(HOLD_MS), CtrlDown);
+    assert_eq!(m.esc(true, false), Pass);
+    assert_eq!(m.esc(false, false), Pass);
+    assert_eq!(m.caps(false, 400, false), CtrlUp(Left));
+}
+
+// Pausing mid-press still swallows the rest of a toggled Escape press.
+#[test]
+fn esc_pause_mid_press() {
+    let mut m = Remap::default();
+    assert_eq!(m.esc(true, false), ToggleCaps);
+    assert_eq!(m.pause(true), Block);
+    assert_eq!(m.esc(true, false), Block);
+    assert_eq!(m.esc(false, false), Block);
+    assert_eq!(m.esc(true, false), Pass);
+}
+
+// If Windows refuses the Caps Lock press, the real Escape goes through untouched.
+#[test]
+fn esc_rejected_toggle() {
+    let mut m = Remap::default();
+    assert_eq!(m.esc(true, false), ToggleCaps);
+    m.failed_toggle();
+    assert_eq!(m.esc(true, false), Pass);
+    assert_eq!(m.esc(false, false), Pass);
+    assert_eq!(m.esc(true, false), ToggleCaps);
+}
